@@ -3,29 +3,52 @@ package dev.hpopp.sonar.elixir.sensors;
 import dev.hpopp.sonar.elixir.language.Elixir;
 import dev.hpopp.sonar.elixir.rules.ElixirRule;
 import dev.hpopp.sonar.elixir.rules.ElixirRulesDefinition;
+import dev.hpopp.sonar.elixir.sensors.Token.Kind;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.sonar.api.batch.fs.FilePredicates;
 import org.sonar.api.batch.fs.InputFile;
+import org.sonar.api.batch.fs.TextRange;
+import org.sonar.api.batch.measure.Metric;
 import org.sonar.api.batch.sensor.Sensor;
 import org.sonar.api.batch.sensor.SensorContext;
 import org.sonar.api.batch.sensor.SensorDescriptor;
+import org.sonar.api.batch.sensor.cpd.NewCpdTokens;
 import org.sonar.api.batch.sensor.highlighting.NewHighlighting;
 import org.sonar.api.batch.sensor.highlighting.TypeOfText;
+import org.sonar.api.issue.NoSonarFilter;
 import org.sonar.api.measures.CoreMetrics;
+import org.sonar.api.rule.RuleKey;
 
 public class ElixirSensor implements Sensor {
 
   private static final Logger LOG = LoggerFactory.getLogger(ElixirSensor.class);
+
+  private static final Set<String> KEYWORDS = Set.of(
+    "defmodule", "defprotocol", "defimpl", "defstruct", "defexception",
+    "defdelegate", "defguard", "defguardp", "defmacro", "defmacrop",
+    "defoverridable", "def", "defp", "if", "unless", "case", "cond", "with",
+    "for", "raise", "reraise", "try", "throw", "import", "alias", "require",
+    "use", "quote", "unquote", "unquote_splicing", "receive", "send", "super"
+  );
+  /** Repeated by design at the top of every module, so not a duplication. */
+  private static final Set<String> DIRECTIVES = Set.of(
+    "alias", "import", "require", "use"
+  );
+  private static final Set<String> DOC_ATTRIBUTES = Set.of(
+    "doc", "moduledoc", "typedoc"
+  );
+
+  private final NoSonarFilter noSonarFilter;
+
+  public ElixirSensor(NoSonarFilter noSonarFilter) {
+    this.noSonarFilter = noSonarFilter;
+  }
 
   @Override
   public void describe(SensorDescriptor descriptor) {
@@ -41,158 +64,213 @@ public class ElixirSensor implements Sensor {
       .inputFiles(predicates.hasLanguage(Elixir.KEY))
       .forEach(files::add);
 
-    if (files.isEmpty()) {
-      return;
-    }
+    List<ElixirRule> rules = ElixirRule.allRules()
+      .stream()
+      .filter(rule ->
+        context
+          .activeRules()
+          .find(
+            RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, rule.ruleKey())
+          ) !=
+        null
+      )
+      .toList();
 
-    ElixirParser parser = new ElixirParser();
-
-    int threads = Math.min(
-      files.size(),
-      Runtime.getRuntime().availableProcessors()
-    );
-    ExecutorService executor = Executors.newFixedThreadPool(threads);
-    Map<InputFile, ParseResult> results = new ConcurrentHashMap<>();
-
-    List<Future<?>> futures = new ArrayList<>();
+    int failures = 0;
     for (InputFile file : files) {
-      futures.add(
-        executor.submit(() -> {
-          ParseResult result = parser.parse(file.path());
-          if (result != null) {
-            results.put(file, result);
-          } else {
-            LOG.warn("Failed to parse AST: {}", file.filename());
-          }
-        })
-      );
-    }
-
-    for (Future<?> future : futures) {
+      if (context.isCancelled()) {
+        return;
+      }
+      LOG.debug("Analyzing: {}", file);
       try {
-        future.get();
-      } catch (Exception e) {
-        LOG.warn("Parse task failed: {}", e.getMessage());
+        analyze(context, file, rules);
+      } catch (ElixirSyntaxException e) {
+        failures++;
+        reportFailure(context, file, e.line(), e.getMessage());
+      } catch (IOException | RuntimeException | StackOverflowError e) {
+        failures++;
+        reportFailure(context, file, 1, e.toString());
       }
     }
-    executor.shutdown();
+    LOG.info(
+      "Analyzed {} Elixir files, {} could not be parsed",
+      files.size(),
+      failures
+    );
+  }
 
-    var rules = ElixirRule.allRules();
+  private void analyze(
+    SensorContext context,
+    InputFile file,
+    List<ElixirRule> rules
+  ) throws IOException {
+    ParseResult result = ElixirParser.parse(file.contents());
 
-    for (InputFile file : files) {
-      LOG.info("Analyzing: {}", file.filename());
-      computeMetrics(context, file);
+    applyHighlighting(context, file, result);
+    noSonarFilter.noSonarInFile(file, noSonarLines(result));
+    if (file.type() == InputFile.Type.MAIN) {
+      saveMetrics(context, file, result);
+      saveCpdTokens(context, file, result);
+    }
 
-      ParseResult result = results.get(file);
-      if (result == null) {
-        continue;
-      }
-
-      applyHighlighting(context, file, result.tokens());
-
-      for (ElixirRule rule : rules) {
+    for (ElixirRule rule : rules) {
+      if (rule.appliesTo(file)) {
         rule.analyze(context, file, result.ast());
       }
     }
   }
 
-  private void computeMetrics(SensorContext context, InputFile file) {
-    try {
-      String contents = file.contents();
-      String[] lines = contents.split("\n", -1);
+  private void reportFailure(
+    SensorContext context,
+    InputFile file,
+    int line,
+    String message
+  ) {
+    LOG.warn("Cannot parse {}, line {}: {}", file, line, message);
+    context
+      .newAnalysisError()
+      .onFile(file)
+      .at(file.newPointer(Math.max(1, line), 0))
+      .message(message)
+      .save();
+  }
 
-      int ncloc = 0;
-      int commentLines = 0;
+  private static Set<Integer> noSonarLines(ParseResult result) {
+    return result
+      .comments()
+      .stream()
+      .filter(comment -> comment.text().contains("NOSONAR"))
+      .map(Token::line)
+      .collect(Collectors.toSet());
+  }
 
-      for (String line : lines) {
-        String trimmed = line.strip();
-        if (trimmed.isEmpty()) {
-          continue;
-        }
-        if (trimmed.startsWith("#")) {
-          commentLines++;
-        } else {
-          ncloc++;
-        }
+  private void saveMetrics(
+    SensorContext context,
+    InputFile file,
+    ParseResult result
+  ) {
+    ElixirAst ast = result.ast();
+    save(
+      context, file, CoreMetrics.NCLOC, ElixirMetrics.codeLines(result).size()
+    );
+    save(
+      context,
+      file,
+      CoreMetrics.COMMENT_LINES,
+      ElixirMetrics.commentLines(result).size()
+    );
+    save(context, file, CoreMetrics.FUNCTIONS, ElixirMetrics.functions(ast));
+    save(context, file, CoreMetrics.CLASSES, ElixirMetrics.modules(ast));
+    save(context, file, CoreMetrics.COMPLEXITY, ElixirMetrics.complexity(ast));
+    save(
+      context,
+      file,
+      CoreMetrics.COGNITIVE_COMPLEXITY,
+      ElixirMetrics.cognitiveComplexity(ast)
+    );
+  }
+
+  private void save(
+    SensorContext context,
+    InputFile file,
+    Metric<Integer> metric,
+    int value
+  ) {
+    context
+      .<Integer>newMeasure()
+      .forMetric(metric)
+      .on(file)
+      .withValue(value)
+      .save();
+  }
+
+  private void saveCpdTokens(
+    SensorContext context,
+    InputFile file,
+    ParseResult result
+  ) {
+    NewCpdTokens cpdTokens = context.newCpdTokens().onFile(file);
+    List<Token> tokens = result.tokens();
+    boolean directive = false;
+    for (int i = 0; i < tokens.size(); i++) {
+      Token token = tokens.get(i);
+      if (token.is(Kind.EOL)) {
+        directive = false;
+      } else if (
+        DIRECTIVES.contains(token.text()) &&
+        (i == 0 || tokens.get(i - 1).is(Kind.EOL) || tokens.get(i - 1).is(Kind.DO))
+      ) {
+        directive = true;
       }
-
-      context
-        .<Integer>newMeasure()
-        .forMetric(CoreMetrics.NCLOC)
-        .on(file)
-        .withValue(ncloc)
-        .save();
-
-      context
-        .<Integer>newMeasure()
-        .forMetric(CoreMetrics.COMMENT_LINES)
-        .on(file)
-        .withValue(commentLines)
-        .save();
-    } catch (IOException e) {
-      LOG.warn("Could not read file for metrics: {}", file.filename(), e);
+      if (
+        directive || token.is(Kind.EOL) || ElixirMetrics.isDocumentation(tokens, i)
+      ) {
+        continue;
+      }
+      cpdTokens.addToken(range(file, token), token.image());
     }
+    cpdTokens.save();
   }
 
   private void applyHighlighting(
     SensorContext context,
     InputFile file,
-    List<ParseResult.SyntaxToken> tokens
+    ParseResult result
   ) {
-    if (tokens == null || tokens.isEmpty()) {
-      return;
+    NewHighlighting highlighting = context.newHighlighting().onFile(file);
+    for (Token comment : result.comments()) {
+      highlighting.highlight(range(file, comment), TypeOfText.COMMENT);
     }
-
-    try {
-      NewHighlighting highlighting = context.newHighlighting().onFile(file);
-      int totalLines = file.lines();
-
-      for (ParseResult.SyntaxToken token : tokens) {
-        TypeOfText textType = mapTokenType(token.type());
-        if (textType == null || token.line() < 1 || token.endLine() < 1) {
-          continue;
-        }
-        if (token.line() > totalLines || token.endLine() > totalLines) {
-          continue;
-        }
-        if (token.col() < 1 || token.endCol() < 1) {
-          continue;
-        }
-
-        try {
-          highlighting.highlight(
-            file.newRange(
-              token.line(),
-              token.col() - 1,
-              token.endLine(),
-              token.endCol() - 1
-            ),
-            textType
-          );
-        } catch (Exception e) {
-          // Range might be invalid if source changed since parse
-        }
+    List<Token> tokens = result.tokens();
+    for (int i = 0; i < tokens.size(); i++) {
+      TypeOfText type = highlightType(tokens, i);
+      if (type != null) {
+        highlighting.highlight(range(file, tokens.get(i)), type);
       }
-
-      highlighting.save();
-    } catch (Exception e) {
-      LOG.warn(
-        "Failed to apply highlighting for {}: {}",
-        file.filename(),
-        e.getMessage()
-      );
     }
+    highlighting.save();
   }
 
-  private TypeOfText mapTokenType(String type) {
-    return switch (type) {
-      case "keyword" -> TypeOfText.KEYWORD;
-      case "string" -> TypeOfText.STRING;
-      case "comment" -> TypeOfText.COMMENT;
-      case "structured_comment" -> TypeOfText.STRUCTURED_COMMENT;
-      case "annotation" -> TypeOfText.ANNOTATION;
-      case "constant" -> TypeOfText.CONSTANT;
+  private static TypeOfText highlightType(List<Token> tokens, int i) {
+    Token token = tokens.get(i);
+    boolean afterAt = i > 0 && tokens.get(i - 1).is(Kind.AT);
+    boolean beforeDoc =
+      token.is(Kind.AT) &&
+      i + 1 < tokens.size() &&
+      DOC_ATTRIBUTES.contains(tokens.get(i + 1).text());
+    if (
+      beforeDoc ||
+      (afterAt && DOC_ATTRIBUTES.contains(token.text())) ||
+      ElixirMetrics.isDocumentation(tokens, i)
+    ) {
+      return TypeOfText.STRUCTURED_COMMENT;
+    }
+    if (afterAt) {
+      return TypeOfText.ANNOTATION;
+    }
+    boolean afterDot = i > 0 && tokens.get(i - 1).is(Kind.DOT);
+    return switch (token.kind()) {
+      case FN, DO, END, BLOCK_KEYWORD -> TypeOfText.KEYWORD;
+      case BINARY_OP, UNARY_OP -> Character.isLetter(token.text().charAt(0))
+        ? TypeOfText.KEYWORD
+        : null;
+      case IDENTIFIER, OP_IDENTIFIER, PAREN_IDENTIFIER, BRACKET_IDENTIFIER ->
+        !afterDot && KEYWORDS.contains(token.text())
+          ? TypeOfText.KEYWORD
+          : null;
+      case STRING, CHARLIST, SIGIL -> TypeOfText.STRING;
+      case ATOM, KEYWORD_KEY, ALIAS, NUMBER -> TypeOfText.CONSTANT;
+      case AT -> TypeOfText.ANNOTATION;
       default -> null;
     };
+  }
+
+  private static TextRange range(InputFile file, Token token) {
+    return file.newRange(
+      token.line(),
+      token.col() - 1,
+      token.endLine(),
+      token.endCol() - 1
+    );
   }
 }

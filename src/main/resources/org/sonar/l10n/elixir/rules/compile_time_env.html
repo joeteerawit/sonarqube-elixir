@@ -1,0 +1,21 @@
+<p>
+  A module attribute is computed when the code is compiled. The release then keeps
+  the value of the build machine and ignores the variable in production.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+@api_url System.get_env("API_URL")
+
+def url, do: @api_url
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def url, do: Application.fetch_env!(:my_app, :api_url)
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/phoenix/deployment.html">Phoenix: Runtime configuration</a></li>
+</ul>

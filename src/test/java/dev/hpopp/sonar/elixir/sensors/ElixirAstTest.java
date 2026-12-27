@@ -6,41 +6,35 @@ import org.junit.jupiter.api.Test;
 
 class ElixirAstTest {
 
-    // JSON from: defmodule Foo do\n  def bar, do: :ok\nend
-    private static final String NO_MODULEDOC_JSON =
-        """
-        {"tuple":["defmodule",{"line":1,"column":1},\
-        [{"tuple":["__aliases__",{"line":1,"column":11},["Foo"]]},\
-        {"do":{"tuple":["def",{"line":2,"column":3},\
-        [{"tuple":["bar",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
+    private static final String NO_MODULEDOC = """
+        defmodule Foo do
+          def bar, do: :ok
+        end
+        """;
 
-    // JSON from: defmodule Foo do\n  @moduledoc "Hello"\n  def bar, do: :ok\nend
-    private static final String WITH_MODULEDOC_JSON =
-        """
-        {"tuple":["defmodule",{"line":1,"column":1},\
-        [{"tuple":["__aliases__",{"line":1,"column":11},["Foo"]]},\
-        {"do":{"tuple":["__block__",[],\
-        [{"tuple":["@",{"line":2,"column":3},\
-        [{"tuple":["moduledoc",{"line":2,"column":4},["Hello"]]}]]},\
-        {"tuple":["def",{"line":3,"column":3},\
-        [{"tuple":["bar",{"line":3,"column":7},null]},{"do":"ok"}]]}]]}}]]}""";
+    private static final String WITH_MODULEDOC = """
+        defmodule Foo do
+          @moduledoc "Hello"
+          def bar, do: :ok
+        end
+        """;
 
     @Test
     void parsesDefmoduleType() {
-        ElixirAst ast = ElixirAst.parse(NO_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(NO_MODULEDOC).ast();
         assertThat(ast.type()).isEqualTo("defmodule");
     }
 
     @Test
     void parsesLineAndColumn() {
-        ElixirAst ast = ElixirAst.parse(NO_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(NO_MODULEDOC).ast();
         assertThat(ast.line()).isEqualTo(1);
         assertThat(ast.column()).isEqualTo(1);
     }
 
     @Test
     void parsesModuleAlias() {
-        ElixirAst ast = ElixirAst.parse(NO_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(NO_MODULEDOC).ast();
         ElixirAst aliases = ast.children().get(0);
         assertThat(aliases.type()).isEqualTo("__aliases__");
         assertThat(aliases.children()).hasSize(1);
@@ -49,9 +43,9 @@ class ElixirAstTest {
 
     @Test
     void parsesDoBlockAsKeywordList() {
-        ElixirAst ast = ElixirAst.parse(NO_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(NO_MODULEDOC).ast();
         ElixirAst kwList = ast.children().get(1);
-        assertThat(kwList.type()).isEqualTo("keyword_list");
+        assertThat(kwList.type()).isEqualTo(ElixirAst.KEYWORD_LIST);
 
         var doBody = kwList.keyword("do");
         assertThat(doBody).isPresent();
@@ -60,14 +54,14 @@ class ElixirAstTest {
 
     @Test
     void findsDefmoduleNodes() {
-        ElixirAst ast = ElixirAst.parse(WITH_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(WITH_MODULEDOC).ast();
         var modules = ast.findAll("defmodule");
         assertThat(modules).hasSize(1);
     }
 
     @Test
     void findsModuledocInBlock() {
-        ElixirAst ast = ElixirAst.parse(WITH_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(WITH_MODULEDOC).ast();
         var atNodes = ast.findAll("@");
         assertThat(atNodes).hasSize(1);
 
@@ -77,7 +71,7 @@ class ElixirAstTest {
 
     @Test
     void blockChildrenReturnsListForBlock() {
-        ElixirAst ast = ElixirAst.parse(WITH_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(WITH_MODULEDOC).ast();
         ElixirAst doBody = ast.children().get(1).keyword("do").orElseThrow();
         assertThat(doBody.type()).isEqualTo("__block__");
         assertThat(doBody.blockChildren()).hasSize(2);
@@ -85,7 +79,7 @@ class ElixirAstTest {
 
     @Test
     void blockChildrenReturnsSingletonForNonBlock() {
-        ElixirAst ast = ElixirAst.parse(NO_MODULEDOC_JSON);
+        ElixirAst ast = ElixirParser.parse(NO_MODULEDOC).ast();
         ElixirAst doBody = ast.children().get(1).keyword("do").orElseThrow();
         assertThat(doBody.type()).isEqualTo("def");
         assertThat(doBody.blockChildren()).hasSize(1);
@@ -94,14 +88,22 @@ class ElixirAstTest {
 
     @Test
     void parsesLiteralValues() {
-        ElixirAst ast = ElixirAst.parse("42");
-        assertThat(ast.type()).isEqualTo("literal");
+        ElixirAst ast = ElixirParser.parse("42").ast();
+        assertThat(ast.type()).isEqualTo(ElixirAst.NUMBER);
         assertThat(ast.value()).isEqualTo("42");
     }
 
     @Test
-    void parsesNullAsNil() {
-        ElixirAst ast = ElixirAst.parse("null");
-        assertThat(ast.type()).isEqualTo("nil");
+    void parsesNilAsAtom() {
+        ElixirAst ast = ElixirParser.parse("nil").ast();
+        assertThat(ast.isAtom("nil")).isTrue();
+    }
+
+    @Test
+    void rewritesPipesToCalls() {
+        ElixirAst piped = ElixirParser.parse("a |> f(b) |> M.g()").ast();
+        ElixirAst plain = ElixirParser.parse("M.g(f(a, b))").ast();
+        assertThat(piped.withoutPipes().sameCode(plain)).isTrue();
+        assertThat(piped.sameCode(plain)).isFalse();
     }
 }

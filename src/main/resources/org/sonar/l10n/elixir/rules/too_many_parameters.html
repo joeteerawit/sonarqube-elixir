@@ -1,0 +1,23 @@
+<p>
+  With more than 7 parameters it is easy to swap two of them, and the calls are hard
+  to read. Group the ones that belong together in a map or struct.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def ship(name, street, number, zip, city, country, phone, email) do
+  ...
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def ship(%Address{} = address, %Contact{} = contact) do
+  ...
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/code-anti-patterns.html#long-parameter-list">Elixir: Long parameter list</a></li>
+</ul>

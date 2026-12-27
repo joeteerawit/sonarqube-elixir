@@ -1,0 +1,28 @@
+<p>
+  Cognitive complexity counts how hard the flow of a function is to follow: one for
+  each condition or loop, plus one for each level it is nested in. More than 15 is
+  hard to change without mistakes.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def ship(order) do
+  if order.paid? do
+    case order.address do
+      nil -&gt; :error
+      address -&gt; if address.valid?, do: send(address), else: :error
+    end
+  end
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def ship(%{paid?: true, address: %{valid?: true} = address}), do: send(address)
+def ship(_order), do: :error
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://www.sonarsource.com/resources/cognitive-complexity/">Cognitive Complexity white paper</a></li>
+</ul>

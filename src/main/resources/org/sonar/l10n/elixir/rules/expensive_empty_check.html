@@ -1,0 +1,19 @@
+<p>
+  <code>length/1</code> and <code>Enum.count/1</code> walk through the whole list.
+  Whether it is empty is known after the first element.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+if length(items) &gt; 0, do: export(items)
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+if items != [], do: export(items)
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/lists-and-tuples.html">Elixir: List and tuples</a></li>
+</ul>

@@ -1,0 +1,20 @@
+<p>
+  A value inside the SQL text can change the meaning of the query. A parameter
+  cannot. The rule only reports text in the place of a value, as table and column
+  names cannot be parameters.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+Repo.query("SELECT * FROM users WHERE email = '#{email}'")
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+Repo.query("SELECT * FROM users WHERE email = $1", [email])
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/ecto_sql/Ecto.Adapters.SQL.html#query/4">Ecto.Adapters.SQL.query/4</a></li>
+</ul>

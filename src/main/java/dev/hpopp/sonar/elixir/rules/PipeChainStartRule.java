@@ -6,9 +6,6 @@ import java.util.List;
 import java.util.Set;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S007: Pipe chains should start with a raw value.
@@ -42,12 +39,12 @@ public class PipeChainStartRule implements ElixirRule {
     "require",
     "alias",
     "use",
-    "list",
-    "literal",
-    "nil",
-    "keyword_list",
-    "keyword_pair",
-    "unknown"
+    "from",
+    "and",
+    "or",
+    "not",
+    "in",
+    "when"
   );
 
   @Override
@@ -56,20 +53,14 @@ public class PipeChainStartRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    return true;
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message("Pipe chain should start with a raw value");
-
-      if (finding.line() > 0) {
-        location.at(file.selectLine(finding.line()));
-      }
-
-      issue.at(location).save();
+      report(context, file, finding.line(), "Pipe chain should start with a raw value");
     }
   }
 
@@ -102,8 +93,9 @@ public class PipeChainStartRule implements ElixirRule {
   }
 
   private boolean isFunctionCall(ElixirAst node) {
-    if ("nested_call".equals(node.type())) {
-      return true;
+    if (node.is(ElixirAst.REMOTE_CALL)) {
+      // "user.name" and "Config.load()" have nothing to pipe in
+      return !node.arguments().isEmpty();
     }
 
     String type = node.type();

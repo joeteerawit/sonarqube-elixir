@@ -2,14 +2,12 @@ package dev.hpopp.sonar.elixir.rules;
 
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S005: Function, macro, and guard names should be written in snake_case.
@@ -32,7 +30,7 @@ public class FunctionNameRule implements ElixirRule {
   );
 
   private static final Pattern SNAKE_CASE = Pattern.compile(
-    "^[a-z_][a-z0-9_]*[?!]?$"
+    "^[\\p{Ll}\\p{Lo}_][\\p{Ll}\\p{Lo}\\p{M}\\p{N}_]*[?!]?$"
   );
 
   @Override
@@ -41,25 +39,20 @@ public class FunctionNameRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    return true;
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message("Rename \"" + finding.name() + "\" to use snake_case");
-
-      if (finding.line() > 0) {
-        location.at(file.selectLine(finding.line()));
-      }
-
-      issue.at(location).save();
+      report(context, file, finding.line(), "Rename \"" + finding.name() + "\" to use snake_case");
     }
   }
 
   List<Finding> detect(ElixirAst ast) {
     List<Finding> findings = new ArrayList<>();
+    Set<String> reported = new HashSet<>();
     ast.walk(node -> {
       if (!DEFINITION_TYPES.contains(node.type())) {
         return;
@@ -74,14 +67,22 @@ public class FunctionNameRule implements ElixirRule {
         head = head.children().get(0);
       }
       String name = head.type();
-      if (name == null || isDunderName(name)) {
+      if (!isPlainName(name) || isDunderName(name)) {
         return;
       }
-      if (!SNAKE_CASE.matcher(name).matches()) {
+      // One issue per function, not one per clause
+      if (!SNAKE_CASE.matcher(name).matches() && reported.add(name)) {
         findings.add(new Finding(name, node.line()));
       }
     });
     return findings;
+  }
+
+  /** Operators and sigils ("sigil_H") have names that Elixir prescribes. */
+  private boolean isPlainName(String name) {
+    return (
+      Character.isLetter(name.charAt(0)) && !name.startsWith("sigil_")
+    ) || name.startsWith("_");
   }
 
   /** Names surrounded by double underscores are Elixir internals (e.g. __using__). */

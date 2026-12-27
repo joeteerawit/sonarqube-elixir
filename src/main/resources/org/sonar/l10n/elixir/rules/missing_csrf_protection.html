@@ -1,0 +1,26 @@
+<p>
+  A router pipeline that loads the session but does not check CSRF tokens lets other
+  sites send forms in the name of a user who is logged in.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+pipeline :browser do
+  plug :accepts, ["html"]
+  plug :fetch_session
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+pipeline :browser do
+  plug :accepts, ["html"]
+  plug :fetch_session
+  plug :protect_from_forgery
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/phoenix/Phoenix.Controller.html#protect_from_forgery/2">Phoenix.Controller.protect_from_forgery/2</a></li>
+</ul>

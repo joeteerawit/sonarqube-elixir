@@ -3,6 +3,7 @@ package dev.hpopp.sonar.elixir.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
+import dev.hpopp.sonar.elixir.sensors.ElixirParser;
 import org.junit.jupiter.api.Test;
 
 class IoInspectRuleTest {
@@ -16,8 +17,13 @@ class IoInspectRuleTest {
 
     @Test
     void detectsIoInspect() {
-        // IO.inspect(value)
-        ElixirAst ast = ElixirAst.parse(ioInspectJson());
+        ElixirAst ast = ElixirParser.parse("""
+
+
+
+
+            IO.inspect(value)
+            """).ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).containsExactly(5);
@@ -25,8 +31,7 @@ class IoInspectRuleTest {
 
     @Test
     void allowsOtherIoCalls() {
-        // IO.puts("hello")
-        ElixirAst ast = ElixirAst.parse(ioPutsJson());
+        ElixirAst ast = ElixirParser.parse("IO.puts(\"hello\")").ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).isEmpty();
@@ -34,8 +39,7 @@ class IoInspectRuleTest {
 
     @Test
     void allowsNonIoInspect() {
-        // MyModule.inspect(value)
-        ElixirAst ast = ElixirAst.parse(otherModuleInspectJson());
+        ElixirAst ast = ElixirParser.parse("MyModule.inspect(value)").ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).isEmpty();
@@ -43,8 +47,11 @@ class IoInspectRuleTest {
 
     @Test
     void detectsMultipleOccurrences() {
-        // Two IO.inspect calls in a block
-        ElixirAst ast = ElixirAst.parse(multipleInspectJson());
+        ElixirAst ast = ElixirParser.parse("""
+            IO.inspect(a)
+
+            IO.inspect(b)
+            """).ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).hasSize(2);
@@ -52,8 +59,7 @@ class IoInspectRuleTest {
 
     @Test
     void detectsCaptureForm() {
-        // &IO.inspect/1
-        ElixirAst ast = ElixirAst.parse(captureInspectJson());
+        ElixirAst ast = ElixirParser.parse("&IO.inspect/1").ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).containsExactly(1);
@@ -61,67 +67,9 @@ class IoInspectRuleTest {
 
     @Test
     void detectsInspectWithOptions() {
-        // IO.inspect(data, label: "debug")
-        ElixirAst ast = ElixirAst.parse(inspectWithOptionsJson());
+        ElixirAst ast = ElixirParser.parse("IO.inspect(data, label: \"debug\")").ast();
         var lines = rule.detect(ast);
 
         assertThat(lines).containsExactly(1);
-    }
-
-    // IO.inspect(value) on line 5
-    private static String ioInspectJson() {
-        return """
-                {"tuple":[{"tuple":[".",{"line":5},\
-                [{"tuple":["__aliases__",{"line":5},["IO"]]},"inspect"]]},\
-                {"line":5},[{"tuple":["value",{"line":5},null]}]]}""";
-    }
-
-    // IO.puts("hello")
-    private static String ioPutsJson() {
-        return """
-                {"tuple":[{"tuple":[".",{"line":1},\
-                [{"tuple":["__aliases__",{"line":1},["IO"]]},"puts"]]},\
-                {"line":1},["hello"]]}""";
-    }
-
-    // MyModule.inspect(value)
-    private static String otherModuleInspectJson() {
-        return """
-                {"tuple":[{"tuple":[".",{"line":1},\
-                [{"tuple":["__aliases__",{"line":1},["MyModule"]]},"inspect"]]},\
-                {"line":1},[{"tuple":["value",{"line":1},null]}]]}""";
-    }
-
-    // Two IO.inspect calls
-    private static String multipleInspectJson() {
-        return """
-                {"tuple":["__block__",[],[\
-                {"tuple":[{"tuple":[".",{"line":1},\
-                [{"tuple":["__aliases__",{"line":1},["IO"]]},"inspect"]]},\
-                {"line":1},[{"tuple":["a",{"line":1},null]}]]},\
-                {"tuple":[{"tuple":[".",{"line":3},\
-                [{"tuple":["__aliases__",{"line":3},["IO"]]},"inspect"]]},\
-                {"line":3},[{"tuple":["b",{"line":3},null]}]]}\
-                ]]}""";
-    }
-
-    // &IO.inspect/1
-    private static String captureInspectJson() {
-        return """
-                {"tuple":["&",{"line":1},[\
-                {"tuple":["/",{"line":1},[\
-                {"tuple":[{"tuple":[".",{"line":1},\
-                [{"tuple":["__aliases__",{"line":1},["IO"]]},"inspect"]]},\
-                {"line":1},[]]},\
-                1]]}]]}""";
-    }
-
-    // IO.inspect(data, label: "debug")
-    private static String inspectWithOptionsJson() {
-        return """
-                {"tuple":[{"tuple":[".",{"line":1},\
-                [{"tuple":["__aliases__",{"line":1},["IO"]]},"inspect"]]},\
-                {"line":1},\
-                [{"tuple":["data",{"line":1},null]},{"label":"debug"}]]}""";
     }
 }

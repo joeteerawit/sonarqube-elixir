@@ -1,0 +1,20 @@
+<p>
+  One query per element is fast with ten rows in development and slow with ten
+  thousand in production.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+Enum.map(orders, fn order -&gt; Repo.get(User, order.user_id) end)
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+ids = Enum.map(orders, &amp; &amp;1.user_id)
+Repo.all(from u in User, where: u.id in ^ids)
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/ecto/Ecto.Repo.html#c:preload/3">Ecto.Repo.preload/3</a></li>
+</ul>

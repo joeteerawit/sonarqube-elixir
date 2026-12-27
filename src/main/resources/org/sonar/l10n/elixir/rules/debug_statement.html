@@ -1,0 +1,23 @@
+<p>
+  <code>IEx.pry</code> stops the process that runs it, and <code>dbg</code> prints
+  internal data. Both are for development only.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def total(items) do
+  items |&gt; Enum.sum() |&gt; dbg()
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def total(items) do
+  Enum.sum(items)
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/Kernel.html#dbg/2">Kernel.dbg/2</a></li>
+</ul>

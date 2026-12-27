@@ -1,0 +1,14 @@
+<p>
+  When all branches do the same, the condition is useless or one branch is a copy
+  that nobody edited.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+if admin?, do: list_all(), else: list_all()
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+if admin?, do: list_all(), else: list_own(user)
+</pre>

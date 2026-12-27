@@ -1,0 +1,27 @@
+<p>
+  With <code>".."</code> in its name, a client can read or overwrite files outside
+  the directory that you had in mind.
+</p>
+<p>The rule follows request data inside one function.</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def show(conn, %{"file" =&gt; file}) do
+  send_file(conn, 200, Path.join("uploads", file))
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def show(conn, %{"file" =&gt; file}) do
+  case Path.safe_relative(file, "uploads") do
+    {:ok, path} -&gt; send_file(conn, 200, Path.join("uploads", path))
+    :error -&gt; send_resp(conn, 404, "")
+  end
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/Path.html#safe_relative/2">Path.safe_relative/2</a></li>
+</ul>

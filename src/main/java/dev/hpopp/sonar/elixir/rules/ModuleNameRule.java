@@ -6,9 +6,6 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * Module names should be written in PascalCase.
@@ -31,20 +28,14 @@ public class ModuleNameRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    return true;
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message("Rename \"" + finding.moduleName() + "\" to use PascalCase");
-
-      if (finding.line() > 0) {
-        location.at(file.selectLine(finding.line()));
-      }
-
-      issue.at(location).save();
+      report(context, file, finding.line(), "Rename \"" + finding.moduleName() + "\" to use PascalCase");
     }
   }
 
@@ -64,7 +55,7 @@ public class ModuleNameRule implements ElixirRule {
       List<String> parts = aliases
         .children()
         .stream()
-        .filter(c -> c.value() != null)
+        .filter(c -> c.is(ElixirAst.ATOM))
         .map(ElixirAst::value)
         .toList();
 
