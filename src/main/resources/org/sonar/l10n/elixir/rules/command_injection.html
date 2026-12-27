@@ -1,0 +1,24 @@
+<p>
+  A shell runs everything that is inside its command text. A value such as
+  <code>"x; rm -rf /"</code> becomes a command of its own. <code>System.cmd/3</code>
+  starts the program without a shell, so its arguments stay arguments.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def convert(name) do
+  System.shell("convert #{name} out.png")
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def convert(name) do
+  System.cmd("convert", [name, "out.png"])
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://security.erlef.org/secure_coding_and_deployment_hardening/external_executables">EEF: Spawning external executables</a></li>
+</ul>

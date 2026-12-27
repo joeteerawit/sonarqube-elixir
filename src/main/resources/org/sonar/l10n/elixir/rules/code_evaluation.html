@@ -1,0 +1,24 @@
+<p>
+  <code>Code.eval_string</code> and its relatives run any Elixir code with all the
+  rights of the application. When an attacker can change the text, they own the
+  server.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def calculate(formula) do
+  {result, _} = Code.eval_string(formula)
+  result
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def calculate({:add, a, b}), do: a + b
+def calculate({:multiply, a, b}), do: a * b
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://security.erlef.org/secure_coding_and_deployment_hardening/sandboxing">EEF: Sandboxing untrusted code</a></li>
+</ul>

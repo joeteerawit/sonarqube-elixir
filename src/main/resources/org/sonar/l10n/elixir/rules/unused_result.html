@@ -1,0 +1,15 @@
+<p>
+  Data is immutable. A function such as <code>Map.put/3</code> returns a new map, so
+  a call without using its result does nothing.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+Map.put(state, :count, 1)
+state
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+Map.put(state, :count, 1)
+</pre>

@@ -1,0 +1,20 @@
+<p>
+  Logs are copied, kept and read by more people and tools than the database. The
+  rule reports log calls that print a variable or field with a name such as
+  <code>password</code> or <code>api_key</code>.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+Logger.info("Login with #{user.password}")
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+Logger.info("Login of user #{user.id}")
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://security.erlef.org/secure_coding_and_deployment_hardening/sensitive_data">EEF: Protecting sensitive data</a></li>
+</ul>

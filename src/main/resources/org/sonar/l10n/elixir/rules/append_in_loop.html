@@ -1,0 +1,19 @@
+<p>
+  <code>list ++ [item]</code> copies the whole list. In a loop the time grows with
+  the square of the number of elements.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+Enum.reduce(users, [], fn user, acc -&gt; acc ++ [user.name] end)
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+Enum.map(users, fn user -&gt; user.name end)
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/List.html">Elixir: Lists</a></li>
+</ul>

@@ -1,0 +1,25 @@
+<p>
+  <code>raise error</code> starts a new stack trace in the rescue block, so the
+  place where the error happened is lost.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+rescue
+  error -&gt;
+    Logger.error("Import failed")
+    raise error
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+rescue
+  error -&gt;
+    Logger.error("Import failed")
+    reraise error, __STACKTRACE__
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/elixir/Kernel.html#reraise/2">Kernel.reraise/2</a></li>
+</ul>

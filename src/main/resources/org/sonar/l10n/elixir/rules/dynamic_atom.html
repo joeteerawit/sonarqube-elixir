@@ -1,0 +1,27 @@
+<p>
+  Atoms are never garbage collected and their number is limited (about one million
+  by default). A client that keeps sending new values can stop the whole virtual
+  machine.
+</p>
+<p>The rule follows request data inside one function.</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def index(conn, %{"sort" =&gt; sort}) do
+  render(conn, :index, users: Accounts.list(String.to_atom(sort)))
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def index(conn, %{"sort" =&gt; sort}) when sort in ["name", "email"] do
+  sort = String.to_existing_atom(sort)
+  render(conn, :index, users: Accounts.list(sort))
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://security.erlef.org/secure_coding_and_deployment_hardening/atom_exhaustion">EEF: Preventing atom exhaustion</a></li>
+  <li><a href="https://hexdocs.pm/elixir/code-anti-patterns.html#dynamic-atom-creation">Elixir: Dynamic atom creation</a></li>
+</ul>

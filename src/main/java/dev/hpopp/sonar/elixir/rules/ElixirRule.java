@@ -64,14 +64,37 @@ public interface ElixirRule {
 
   static List<ElixirRule> allRules() {
     return List.of(
+      new AppendInLoopRule(),
+      new CodeEvaluationRule(),
+      new CognitiveComplexityRule(),
+      new CommandInjectionRule(),
+      new CompileTimeEnvRule(),
+      new DebugStatementRule(),
+      new DynamicAtomRule(),
+      new ExpensiveEmptyCheckRule(),
       new FunctionNameRule(),
       new HardcodedSecretRule(),
+      new IdenticalBranchesRule(),
+      new IdenticalOperandsRule(),
       new IoInspectRule(),
       new LargeModuleRule(),
+      new MissingCsrfProtectionRule(),
       new MissingModuledocRule(),
       new ModuleAttributeNameRule(),
       new ModuleNameRule(),
-      new PipeChainStartRule()
+      new OpenRedirectRule(),
+      new PathTraversalRule(),
+      new PipeChainStartRule(),
+      new QueryInLoopRule(),
+      new RaiseInRescueRule(),
+      new SensitiveLogRule(),
+      new SqlInjectionRule(),
+      new TlsVerificationRule(),
+      new TooManyParametersRule(),
+      new UnescapedHtmlRule(),
+      new UnsafeDeserializationRule(),
+      new UnusedResultRule(),
+      new WeakHashRule()
     );
   }
 }

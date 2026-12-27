@@ -1,0 +1,24 @@
+<p>
+  Templates escape every value. <code>raw/1</code> turns that off, so markup that a
+  user saved runs as a script in the browser of others. The rule reports fields of
+  records and maps, in functions and in <code>~H</code> templates.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+~H"""
+&lt;p&gt;{raw(@comment.body)}&lt;/p&gt;
+"""
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+~H"""
+&lt;p&gt;{@comment.body}&lt;/p&gt;
+"""
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/phoenix_html/Phoenix.HTML.html#raw/1">Phoenix.HTML.raw/1</a></li>
+</ul>

@@ -1,0 +1,20 @@
+<p>
+  MD5 and SHA-1 are broken and very fast to guess. They are fine for checksums and
+  cache keys, so the rule only reports them on values with a name such as
+  <code>password</code> or <code>secret</code>.
+</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+:crypto.hash(:md5, password)
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+Argon2.hash_pwd_salt(password)
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://security.erlef.org/secure_coding_and_deployment_hardening/crypto">EEF: Cryptography</a></li>
+</ul>

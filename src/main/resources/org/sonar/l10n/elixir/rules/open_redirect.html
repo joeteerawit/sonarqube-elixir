@@ -1,0 +1,25 @@
+<p>
+  A link to your site that sends people on to another site is a good start for
+  phishing. <code>redirect(conn, to: path)</code> only accepts local paths,
+  <code>external:</code> accepts everything.
+</p>
+<p>The rule follows request data inside one function.</p>
+
+<h2>Noncompliant Code Example</h2>
+<pre>
+def login(conn, %{"return_to" =&gt; url}) do
+  redirect(conn, external: url)
+end
+</pre>
+
+<h2>Compliant Solution</h2>
+<pre>
+def login(conn, %{"return_to" =&gt; path}) do
+  redirect(conn, to: path)
+end
+</pre>
+
+<h2>See</h2>
+<ul>
+  <li><a href="https://hexdocs.pm/phoenix/Phoenix.Controller.html#redirect/2">Phoenix.Controller.redirect/2</a></li>
+</ul>
