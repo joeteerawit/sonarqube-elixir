@@ -87,7 +87,7 @@ public class ElixirSensor implements Sensor {
       } catch (ElixirSyntaxException e) {
         failures++;
         reportFailure(context, file, e.line(), e.getMessage());
-      } catch (IOException | StackOverflowError e) {
+      } catch (IOException | RuntimeException | StackOverflowError e) {
         failures++;
         reportFailure(context, file, 1, e.toString());
       }
