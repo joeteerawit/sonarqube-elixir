@@ -3,17 +3,13 @@ package dev.hpopp.sonar.elixir.sensors;
 import java.util.List;
 
 /**
- * Result of parsing an Elixir source file: AST for rules, tokens for
- * highlighting.
+ * Result of parsing an Elixir source file: AST for rules, tokens and comments
+ * for metrics, highlighting and duplication detection.
  */
-public record ParseResult(ElixirAst ast, List<SyntaxToken> tokens) {
-  public record SyntaxToken(
-    String type,
-    int line,
-    int col,
-    int endLine,
-    int endCol
-  ) {
-    // Empty
-  }
+public record ParseResult(
+  ElixirAst ast,
+  List<Token> tokens,
+  List<Token> comments
+) {
+  // Empty
 }

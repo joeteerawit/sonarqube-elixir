@@ -3,6 +3,7 @@ package dev.hpopp.sonar.elixir.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
+import dev.hpopp.sonar.elixir.sensors.ElixirParser;
 import org.junit.jupiter.api.Test;
 
 class ModuleAttributeNameRuleTest {
@@ -16,8 +17,11 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void detectsCamelCaseAttribute() {
-        // @inboxName "incoming"
-        ElixirAst ast = ElixirAst.parse(camelCaseAttrJson());
+        ElixirAst ast = ElixirParser.parse("""
+            defmodule Foo do
+              @inboxName "incoming"
+            end
+            """).ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).hasSize(1);
@@ -27,8 +31,7 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void allowsSnakeCaseAttribute() {
-        // @inbox_name "incoming"
-        ElixirAst ast = ElixirAst.parse(snakeCaseAttrJson());
+        ElixirAst ast = ElixirParser.parse("@inbox_name \"incoming\"").ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).isEmpty();
@@ -36,8 +39,7 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void allowsModuledoc() {
-        // @moduledoc "Hello"
-        ElixirAst ast = ElixirAst.parse(moduledocJson());
+        ElixirAst ast = ElixirParser.parse("@moduledoc \"Hello\"").ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).isEmpty();
@@ -45,8 +47,7 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void allowsDoc() {
-        // @doc "Does things"
-        ElixirAst ast = ElixirAst.parse(docJson());
+        ElixirAst ast = ElixirParser.parse("@doc \"Does things\"").ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).isEmpty();
@@ -54,7 +55,10 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void detectsMultipleViolations() {
-        ElixirAst ast = ElixirAst.parse(multipleViolationsJson());
+        ElixirAst ast = ElixirParser.parse("""
+            @inboxName "a"
+            @outboxName "b"
+            """).ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).hasSize(2);
@@ -62,73 +66,18 @@ class ModuleAttributeNameRuleTest {
 
     @Test
     void allowsSingleWordAttribute() {
-        // @timeout 5000
-        ElixirAst ast = ElixirAst.parse(singleWordAttrJson());
+        ElixirAst ast = ElixirParser.parse("@timeout 5000").ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).isEmpty();
     }
 
     @Test
-    void detectsPascalCaseAttribute() {
-        // @MaxRetries 3
-        ElixirAst ast = ElixirAst.parse(pascalCaseAttrJson());
+    void detectsMixedCaseAttribute() {
+        ElixirAst ast = ElixirParser.parse("@max_Retries 3").ast();
         var findings = rule.detect(ast);
 
         assertThat(findings).hasSize(1);
-        assertThat(findings.get(0).name()).isEqualTo("MaxRetries");
-    }
-
-    // @inboxName "incoming"
-    private static String camelCaseAttrJson() {
-        return """
-                {"tuple":["@",{"line":2,"column":3},\
-                [{"tuple":["inboxName",{"line":2,"column":4},["incoming"]]}]]}""";
-    }
-
-    // @inbox_name "incoming"
-    private static String snakeCaseAttrJson() {
-        return """
-                {"tuple":["@",{"line":2,"column":3},\
-                [{"tuple":["inbox_name",{"line":2,"column":4},["incoming"]]}]]}""";
-    }
-
-    // @moduledoc "Hello"
-    private static String moduledocJson() {
-        return """
-                {"tuple":["@",{"line":2,"column":3},\
-                [{"tuple":["moduledoc",{"line":2,"column":4},["Hello"]]}]]}""";
-    }
-
-    // @doc "Does things"
-    private static String docJson() {
-        return """
-                {"tuple":["@",{"line":2,"column":3},\
-                [{"tuple":["doc",{"line":2,"column":4},["Does things"]]}]]}""";
-    }
-
-    // @inboxName "incoming" \n @maxRetries 3
-    private static String multipleViolationsJson() {
-        return """
-                {"tuple":["__block__",[],[\
-                {"tuple":["@",{"line":1,"column":3},\
-                [{"tuple":["inboxName",{"line":1,"column":4},["incoming"]]}]]},\
-                {"tuple":["@",{"line":2,"column":3},\
-                [{"tuple":["maxRetries",{"line":2,"column":4},[3]]}]]}\
-                ]]}""";
-    }
-
-    // @timeout 5000
-    private static String singleWordAttrJson() {
-        return """
-                {"tuple":["@",{"line":1,"column":3},\
-                [{"tuple":["timeout",{"line":1,"column":4},[5000]]}]]}""";
-    }
-
-    // @MaxRetries 3
-    private static String pascalCaseAttrJson() {
-        return """
-                {"tuple":["@",{"line":1,"column":3},\
-                [{"tuple":["MaxRetries",{"line":1,"column":4},[3]]}]]}""";
+        assertThat(findings.get(0).name()).isEqualTo("max_Retries");
     }
 }

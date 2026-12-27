@@ -5,16 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S006: Modules should not have too many lines.
  *
- * Finds defmodule nodes in the AST, computes line span from the defmodule
- * declaration to the deepest descendant, and reports when it exceeds the
- * threshold.
+ * Finds defmodule nodes in the AST and reports when they span more lines than
+ * the threshold.
  */
 public class LargeModuleRule implements ElixirRule {
 
@@ -37,27 +33,19 @@ public class LargeModuleRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    return true;
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message(
-          finding.moduleName() +
+      report(context, file, finding.line(), finding.moduleName() +
             " has " +
             finding.lineCount() +
             " lines (max " +
             maxLines +
-            ")"
-        );
-
-      if (finding.line() > 0) {
-        location.at(file.selectLine(finding.line()));
-      }
-
-      issue.at(location).save();
+            ")");
     }
   }
 
@@ -65,25 +53,13 @@ public class LargeModuleRule implements ElixirRule {
     List<Finding> findings = new ArrayList<>();
     for (ElixirAst defmodule : ast.findAll("defmodule")) {
       int startLine = defmodule.line();
-      int endLine = maxLine(defmodule);
-      if (startLine <= 0 || endLine <= 0) {
-        continue;
-      }
-      int lineCount = endLine - startLine + 2;
+      int lineCount = defmodule.endLine() - startLine + 1;
       if (lineCount > maxLines) {
         String name = extractModuleName(defmodule);
         findings.add(new Finding(name, startLine, lineCount));
       }
     }
     return findings;
-  }
-
-  private int maxLine(ElixirAst node) {
-    int max = node.line();
-    for (ElixirAst child : node.children()) {
-      max = Math.max(max, maxLine(child));
-    }
-    return max;
   }
 
   private String extractModuleName(ElixirAst defmodule) {

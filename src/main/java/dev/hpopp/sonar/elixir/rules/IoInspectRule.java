@@ -5,9 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S009: Calls to IO.inspect/1 should be removed before committing.
@@ -25,56 +22,33 @@ public class IoInspectRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    return true;
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (int line : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message("Remove this IO.inspect call");
-
-      if (line > 0) {
-        location.at(file.selectLine(line));
-      }
-
-      issue.at(location).save();
+      report(context, file, line, "Remove this IO.inspect call");
     }
   }
 
   List<Integer> detect(ElixirAst ast) {
     List<Integer> lines = new ArrayList<>();
-    ast.walk(node -> {
-      if (!"nested_call".equals(node.type())) {
-        return;
-      }
-      List<ElixirAst> children = node.children();
-      if (children.isEmpty()) {
-        return;
-      }
-      ElixirAst dot = children.get(0);
-      if (!".".equals(dot.type())) {
-        return;
-      }
-      List<ElixirAst> dotChildren = dot.children();
-      if (dotChildren.size() < 2) {
-        return;
-      }
-      if (
-        isIoAlias(dotChildren.get(0)) &&
-        "inspect".equals(dotChildren.get(1).value())
-      ) {
+    ast.withoutPipes().walk(node -> {
+      if (node.isCall("IO", "inspect") && isDebugPrint(node.arguments())) {
         lines.add(node.line());
       }
     });
     return lines;
   }
 
-  private boolean isIoAlias(ElixirAst node) {
-    if (!"__aliases__".equals(node.type())) {
-      return false;
-    }
-    List<ElixirAst> parts = node.children();
-    return parts.size() == 1 && "IO".equals(parts.get(0).value());
+  /**
+   * With three arguments the first is a device, and options in a variable
+   * belong to a function that prints for its caller.
+   */
+  private boolean isDebugPrint(List<ElixirAst> arguments) {
+    return arguments.size() < 2 ||
+      (arguments.size() == 2 && !arguments.get(1).isVariable());
   }
 }

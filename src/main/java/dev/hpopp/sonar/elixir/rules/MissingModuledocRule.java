@@ -3,22 +3,25 @@ package dev.hpopp.sonar.elixir.rules;
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S005: Modules should have a @moduledoc attribute.
  *
  * Walks the AST looking for defmodule nodes and checks whether the module body
  * contains a @moduledoc. Modules that set @moduledoc false are considered
- * compliant (intentional suppression).
+ * compliant (intentional suppression). Scripts, exceptions and the modules that
+ * Phoenix generates without documentation are left out, as in Credo.
  */
 public class MissingModuledocRule implements ElixirRule {
 
   private static final String KEY = "missing_moduledoc";
+
+  private static final Pattern UNDOCUMENTED = Pattern.compile(
+    ".*(Test|Controller|Endpoint|Live(\\.\\w+)?|Repo|Router|Socket|View|HTML|JSON|Telemetry|Layouts|Mailer)$"
+  );
 
   @Override
   public String ruleKey() {
@@ -26,20 +29,17 @@ public class MissingModuledocRule implements ElixirRule {
   }
 
   @Override
+  public boolean appliesTo(InputFile file) {
+    // Files from the protobuf generator
+    return (
+      ElixirRule.isCompiledCode(file) && !file.filename().endsWith(".pb.ex")
+    );
+  }
+
+  @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message("Add @moduledoc to " + finding.moduleName());
-
-      if (finding.line() > 0) {
-        location.at(file.selectLine(finding.line()));
-      }
-
-      issue.at(location).save();
+      report(context, file, finding.line(), "Add @moduledoc to " + finding.moduleName());
     }
   }
 
@@ -47,11 +47,19 @@ public class MissingModuledocRule implements ElixirRule {
   List<Finding> detect(ElixirAst ast) {
     List<Finding> findings = new ArrayList<>();
     for (ElixirAst defmodule : ast.findAll("defmodule")) {
-      String moduleName = extractModuleName(defmodule);
-      if (moduleName.endsWith("Test")) {
+      if (
+        defmodule.children().isEmpty() ||
+        !defmodule.children().get(0).is("__aliases__")
+      ) {
+        // "defmodule name do" builds modules at run time
         continue;
       }
-      if (!hasModuledoc(defmodule)) {
+      String moduleName = extractModuleName(defmodule);
+      if (
+        !UNDOCUMENTED.matcher(moduleName).matches() &&
+        !hasModuledoc(defmodule) &&
+        !isException(defmodule)
+      ) {
         findings.add(new Finding(moduleName, defmodule.line()));
       }
     }
@@ -74,6 +82,14 @@ public class MissingModuledocRule implements ElixirRule {
       }
     }
     return false;
+  }
+
+  private boolean isException(ElixirAst defmodule) {
+    ElixirAst body = getModuleBody(defmodule);
+    return (
+      body != null &&
+      body.blockChildren().stream().anyMatch(e -> e.is("defexception"))
+    );
   }
 
   /**

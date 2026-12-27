@@ -1,160 +1,125 @@
 package dev.hpopp.sonar.elixir.sensors;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Represents a parsed Elixir AST node.
  *
- * Elixir AST tuples are {operation, metadata, arguments} where:
- *   - operation is an atom (string) or nested tuple
- *   - metadata contains line/column info
- *   - arguments is a list of child nodes
+ * Follows the shape of Elixir's own quoted expressions:
+ *   - a local call or operator has its name as type and its arguments as
+ *     children: "foo(1, 2)", "a + b", "defmodule Foo do ... end"
+ *   - a variable has its name as type and as value
+ *   - a remote call is a "<remote_call>" with the "." node first, then the
+ *     arguments
+ *   - keyword lists and do blocks are a "<keyword_list>" of
+ *     "<keyword_pair>" nodes, with the key as value
+ *   - literals and containers use the types below. Those with "<" cannot clash
+ *     with a function name such as string() or list().
  *
- * Keyword lists like [do: body] are encoded by the escript as JSON objects
- * {"do": body} and parsed here as nodes with type "keyword_list".
+ * Unlike quoted expressions, literals also have a line and column.
  */
 public record ElixirAst(
   String type,
   int line,
   int column,
+  int endLine,
   List<ElixirAst> children,
   String value
 ) {
-  public static ElixirAst parse(String json) {
-    JsonElement root = JsonParser.parseString(json);
-    return fromJson(root);
+  public static final String ATOM = "<atom>";
+  public static final String STRING = "<string>";
+  public static final String CHARLIST = "<charlist>";
+  public static final String NUMBER = "<number>";
+  /** A string, charlist or atom with "#{}". The value is the type it builds. */
+  public static final String INTERPOLATION = "<interpolation>";
+  /** "container[key]" */
+  public static final String ACCESS = "<access>";
+  public static final String LIST = "[]";
+  public static final String TUPLE = "{}";
+  public static final String MAP = "%{}";
+  public static final String BITSTRING = "<<>>";
+  public static final String KEYWORD_LIST = "<keyword_list>";
+  public static final String KEYWORD_PAIR = "<keyword_pair>";
+  public static final String REMOTE_CALL = "<remote_call>";
+  /** Value of a remote call without parentheses or arguments, as in "user.name". */
+  public static final String FIELD = "field";
+
+  ElixirAst withChildren(List<ElixirAst> newChildren) {
+    return new ElixirAst(type, line, column, endLine, newChildren, value);
   }
 
-  public static ElixirAst parse(JsonElement element) {
-    return fromJson(element);
+  public boolean is(String otherType) {
+    return type.equals(otherType);
   }
 
-  private static ElixirAst fromJson(JsonElement element) {
-    if (element == null || element.isJsonNull()) {
-      return new ElixirAst("nil", 0, 0, List.of(), null);
-    }
-
-    if (element.isJsonPrimitive()) {
-      var prim = element.getAsJsonPrimitive();
-      return new ElixirAst("literal", 0, 0, List.of(), prim.getAsString());
-    }
-
-    if (element.isJsonObject()) {
-      var obj = element.getAsJsonObject();
-
-      if (obj.has("tuple")) {
-        var tuple = obj.getAsJsonArray("tuple");
-        if (tuple.size() == 3) {
-          String type = extractType(tuple.get(0));
-          int line = extractLine(tuple.get(1));
-          int column = extractColumn(tuple.get(1));
-          List<ElixirAst> children = extractChildren(tuple.get(2));
-          if ("nested_call".equals(type)) {
-            var all = new ArrayList<ElixirAst>();
-            all.add(fromJson(tuple.get(0)));
-            all.addAll(children);
-            children = all;
-          }
-          return new ElixirAst(type, line, column, children, null);
-        }
-      }
-
-      // Keyword list: {"do": body, "else": body, ...}
-      return fromKeywordObject(obj);
-    }
-
-    if (element.isJsonArray()) {
-      var arr = element.getAsJsonArray();
-      List<ElixirAst> items = new ArrayList<>();
-      for (JsonElement item : arr) {
-        items.add(fromJson(item));
-      }
-      return new ElixirAst("list", 0, 0, items, null);
-    }
-
-    return new ElixirAst("unknown", 0, 0, List.of(), null);
+  public boolean isAtom(String name) {
+    return is(ATOM) && value.equals(name);
   }
 
-  private static ElixirAst fromKeywordObject(JsonObject obj) {
-    List<ElixirAst> pairs = new ArrayList<>();
-    for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
-      ElixirAst val = fromJson(entry.getValue());
-      pairs.add(
-        new ElixirAst(
-          "keyword_pair",
-          val.line(),
-          val.column(),
-          List.of(val),
-          entry.getKey()
-        )
-      );
-    }
-    return new ElixirAst("keyword_list", 0, 0, pairs, null);
+  public boolean isVariable() {
+    return type.equals(value);
   }
 
-  private static String extractType(JsonElement element) {
-    if (element.isJsonPrimitive()) {
-      return element.getAsString();
-    }
-    if (element.isJsonObject() && element.getAsJsonObject().has("tuple")) {
-      return "nested_call";
-    }
-    return "unknown";
+  /**
+   * True for a call of the given function with a literal module: "IO.inspect"
+   * or, for Erlang modules, ":os.cmd". Captures such as "&IO.inspect/1" match.
+   */
+  public boolean isCall(String module, String function) {
+    return function.equals(function()) && module.equals(module());
   }
 
-  private static int extractLine(JsonElement metadata) {
-    if (metadata.isJsonObject()) {
-      var obj = metadata.getAsJsonObject();
-      if (obj.has("line")) {
-        return obj.get("line").getAsInt();
-      }
+  /** Name of the called function of a remote call, or null. */
+  public String function() {
+    if (!is(REMOTE_CALL) || !children.get(0).is(".")) {
+      return null;
     }
-    return 0;
+    List<ElixirAst> dot = children.get(0).children();
+    return dot.size() == 2 && dot.get(1).is(ATOM) ? dot.get(1).value() : null;
   }
 
-  private static int extractColumn(JsonElement metadata) {
-    if (metadata.isJsonObject()) {
-      var obj = metadata.getAsJsonObject();
-      if (obj.has("column")) {
-        return obj.get("column").getAsInt();
-      }
+  /** Literal module of a remote call, such as "Ecto.Query" or ":os", or null. */
+  public String module() {
+    if (function() == null) {
+      return null;
     }
-    return 0;
+    ElixirAst receiver = children.get(0).children().get(0);
+    if (receiver.is(ATOM)) {
+      return ":" + receiver.value();
+    }
+    return receiver.is("__aliases__") ? receiver.aliasName() : null;
   }
 
-  private static List<ElixirAst> extractChildren(JsonElement args) {
-    List<ElixirAst> children = new ArrayList<>();
-    if (args.isJsonArray()) {
-      for (JsonElement arg : args.getAsJsonArray()) {
-        children.add(fromJson(arg));
-      }
-    } else if (!args.isJsonNull()) {
-      children.add(fromJson(args));
-    }
-    return children;
+  /** Full name of an "__aliases__" node, such as "MyApp.Repo". */
+  public String aliasName() {
+    return String.join(
+      ".",
+      children.stream().map(c -> c.is(ATOM) ? c.value() : c.type()).toList()
+    );
+  }
+
+  /** Arguments of a call, without the "." node of a remote call. */
+  public List<ElixirAst> arguments() {
+    return is(REMOTE_CALL) ? children.subList(1, children.size()) : children;
   }
 
   /** Get the value of a keyword pair by key (e.g., "do" from a do-block). */
   public Optional<ElixirAst> keyword(String key) {
-    if (!"keyword_list".equals(type)) {
+    if (!is(KEYWORD_LIST)) {
       return Optional.empty();
     }
     return children
       .stream()
-      .filter(c -> "keyword_pair".equals(c.type()) && key.equals(c.value()))
-      .map(c -> c.children().isEmpty() ? null : c.children().get(0))
+      .filter(c -> c.is(KEYWORD_PAIR) && key.equals(c.value()))
+      .map(c -> c.children().get(0))
       .findFirst();
   }
 
   /** Get all top-level expressions in a block body. */
   public List<ElixirAst> blockChildren() {
-    if ("__block__".equals(type)) {
+    if (is("__block__")) {
       return children;
     }
     return List.of(this);
@@ -163,17 +128,64 @@ public record ElixirAst(
   /** Recursively find all nodes matching a given type. */
   public List<ElixirAst> findAll(String nodeType) {
     List<ElixirAst> results = new ArrayList<>();
-    findAll(nodeType, results);
+    walk(node -> {
+      if (node.is(nodeType)) {
+        results.add(node);
+      }
+    });
     return results;
   }
 
-  private void findAll(String nodeType, List<ElixirAst> results) {
-    if (this.type.equals(nodeType)) {
-      results.add(this);
+  /**
+   * Rewrites pipes to plain calls, "a |> f(b)" to "f(a, b)", so that rules see
+   * all the arguments of a call in one place.
+   */
+  public ElixirAst withoutPipes() {
+    List<ElixirAst> rewritten = children
+      .stream()
+      .map(ElixirAst::withoutPipes)
+      .toList();
+    ElixirAst call = is("|>") ? rewritten.get(1) : null;
+    if (call == null || call.isVariable() || call.type().startsWith("<") && !call.is(REMOTE_CALL)) {
+      return withChildren(rewritten);
     }
-    for (ElixirAst child : children) {
-      child.findAll(nodeType, results);
+    List<ElixirAst> arguments = new ArrayList<>(call.children());
+    arguments.add(call.is(REMOTE_CALL) ? 1 : 0, rewritten.get(0));
+    return new ElixirAst(
+      call.type(), call.line(), call.column(), endLine, arguments, null
+    );
+  }
+
+  /** True when both nodes are the same code, wherever they are in the file. */
+  public boolean sameCode(ElixirAst other) {
+    if (
+      !type.equals(other.type) ||
+      !Objects.equals(value, other.value) ||
+      children.size() != other.children.size()
+    ) {
+      return false;
     }
+    for (int i = 0; i < children.size(); i++) {
+      if (!children.get(i).sameCode(other.children.get(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The do block of a call such as "defmodule", "if" or "case". */
+  public Optional<ElixirAst> section(String key) {
+    return children.isEmpty()
+      ? Optional.empty()
+      : children.get(children.size() - 1).keyword(key);
+  }
+
+  /** Clauses ("->" nodes) of a section, or an empty list if it has none. */
+  public List<ElixirAst> clauses(String key) {
+    return section(key)
+      .filter(body -> body.is(LIST))
+      .map(body -> body.children().stream().filter(c -> c.is("->")).toList())
+      .orElse(List.of());
   }
 
   /** Walk all nodes depth-first. */

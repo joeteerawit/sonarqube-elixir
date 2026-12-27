@@ -5,11 +5,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.sonar.api.batch.fs.InputFile;
 import org.sonar.api.batch.sensor.SensorContext;
-import org.sonar.api.batch.sensor.issue.NewIssue;
-import org.sonar.api.batch.sensor.issue.NewIssueLocation;
-import org.sonar.api.rule.RuleKey;
 
 /**
  * S201: Credentials should not be hardcoded.
@@ -47,8 +45,6 @@ public class HardcodedSecretRule implements ElixirRule {
   static final Map<String, String> SECRET_PREFIXES = Map.ofEntries(
     Map.entry("sk_live_", "Stripe secret key"),
     Map.entry("sk_test_", "Stripe test secret key"),
-    Map.entry("pk_live_", "Stripe publishable key"),
-    Map.entry("pk_test_", "Stripe test publishable key"),
     Map.entry("rk_live_", "Stripe restricted key"),
     Map.entry("rk_test_", "Stripe test restricted key"),
     Map.entry("AKIA", "AWS access key"),
@@ -71,37 +67,47 @@ public class HardcodedSecretRule implements ElixirRule {
     Map.entry("SG.", "SendGrid API key")
   );
 
+  /** What follows a known prefix in a real credential. */
+  private static final Pattern CREDENTIAL_BODY = Pattern.compile(
+    "[A-Za-z0-9_\\-.]{10,}"
+  );
+  /** Text with spaces, paths, URLs and templates are not credentials. */
+  private static final Pattern NOT_A_CREDENTIAL = Pattern.compile(
+    ".*[\\s/<>{}].*|\\*+|[xX.]+|postgres|.*EXAMPLE.*",
+    Pattern.DOTALL
+  );
+
   @Override
   public String ruleKey() {
     return KEY;
   }
 
+  /** Dev and test config and seeds of Phoenix projects have local passwords. */
+  @Override
+  public boolean appliesTo(InputFile file) {
+    return (
+      ElixirRule.isMainCode(file) &&
+      !file.filename().equals("dev.exs") &&
+      !file.filename().equals("test.exs") &&
+      !file.filename().equals("seeds.exs")
+    );
+  }
+
   @Override
   public void analyze(SensorContext context, InputFile file, ElixirAst ast) {
     for (Finding finding : detect(ast)) {
-      RuleKey ruleKey = RuleKey.of(ElixirRulesDefinition.REPOSITORY_KEY, KEY);
-      NewIssue issue = context.newIssue().forRule(ruleKey);
-      NewIssueLocation location = issue
-        .newLocation()
-        .on(file)
-        .message(finding.message());
-
-      if (finding.line > 0) {
-        location.at(file.selectLine(finding.line));
-      }
-
-      issue.at(location).save();
+      report(context, file, finding.line, finding.message());
     }
   }
 
   List<Finding> detect(ElixirAst ast) {
     List<Finding> findings = new ArrayList<>();
     ast.walk(node -> {
-      if ("keyword_pair".equals(node.type())) {
+      if (node.is(ElixirAst.KEYWORD_PAIR)) {
         checkKeywordPair(node, findings);
       } else if ("@".equals(node.type())) {
         checkModuleAttribute(node, findings);
-      } else if ("literal".equals(node.type())) {
+      } else if (node.is(ElixirAst.STRING)) {
         checkSecretPrefix(node, findings);
       }
     });
@@ -117,10 +123,12 @@ public class HardcodedSecretRule implements ElixirRule {
       return;
     }
     ElixirAst value = node.children().get(0);
-    if (isStringLiteral(value)) {
-      int line = value.line() > 0 ? value.line() : node.line();
+    if (isCredential(keyName, value)) {
       findings.add(
-        new Finding("\"" + keyName + "\" contains a hardcoded credential", line)
+        new Finding(
+          "\"" + keyName + "\" contains a hardcoded credential",
+          value.line()
+        )
       );
     }
   }
@@ -138,12 +146,11 @@ public class HardcodedSecretRule implements ElixirRule {
       return;
     }
     ElixirAst value = attr.children().get(0);
-    if (isStringLiteral(value)) {
-      int line = node.line() > 0 ? node.line() : attr.line();
+    if (isCredential(attrName, value)) {
       findings.add(
         new Finding(
           "\"" + attrName + "\" contains a hardcoded credential",
-          line
+          node.line()
         )
       );
     }
@@ -155,7 +162,11 @@ public class HardcodedSecretRule implements ElixirRule {
       return;
     }
     for (var entry : SECRET_PREFIXES.entrySet()) {
-      if (val.startsWith(entry.getKey())) {
+      if (
+        val.startsWith(entry.getKey()) &&
+        !NOT_A_CREDENTIAL.matcher(val).matches() &&
+        CREDENTIAL_BODY.matcher(val.substring(entry.getKey().length())).matches()
+      ) {
         findings.add(
           new Finding(
             "String looks like a " +
@@ -171,11 +182,12 @@ public class HardcodedSecretRule implements ElixirRule {
     }
   }
 
-  private boolean isStringLiteral(ElixirAst node) {
+  private boolean isCredential(String name, ElixirAst value) {
     return (
-      "literal".equals(node.type()) &&
-      node.value() != null &&
-      !node.value().isEmpty()
+      value.is(ElixirAst.STRING) &&
+      !value.value().isEmpty() &&
+      !value.value().equalsIgnoreCase(name) &&
+      !NOT_A_CREDENTIAL.matcher(value.value()).matches()
     );
   }
 

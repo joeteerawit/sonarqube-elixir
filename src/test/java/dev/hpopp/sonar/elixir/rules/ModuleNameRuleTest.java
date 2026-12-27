@@ -3,6 +3,7 @@ package dev.hpopp.sonar.elixir.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
+import dev.hpopp.sonar.elixir.sensors.ElixirParser;
 import org.junit.jupiter.api.Test;
 
 class ModuleNameRuleTest {
@@ -16,8 +17,11 @@ class ModuleNameRuleTest {
 
   @Test
   void detectsUnderscoreInModuleName() {
-    // defmodule MyApp.Web_searchController do ... end
-    ElixirAst ast = ElixirAst.parse(underscoreModuleJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule MyApp.Web_searchController do
+        def foo, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).hasSize(1);
@@ -29,8 +33,11 @@ class ModuleNameRuleTest {
 
   @Test
   void allowsPascalCaseModule() {
-    // defmodule MyApp.WebSearchController do ... end
-    ElixirAst ast = ElixirAst.parse(pascalCaseModuleJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule MyApp.WebSearchController do
+        def foo, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).isEmpty();
@@ -38,8 +45,11 @@ class ModuleNameRuleTest {
 
   @Test
   void allowsSingleWordModule() {
-    // defmodule Foo do ... end
-    ElixirAst ast = ElixirAst.parse(singleWordModuleJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule Foo do
+        def bar, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).isEmpty();
@@ -47,18 +57,24 @@ class ModuleNameRuleTest {
 
   @Test
   void detectsLowercaseSegment() {
-    // defmodule MyApp.foo do ... end
-    ElixirAst ast = ElixirAst.parse(lowercaseSegmentJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule MyApp.Foo_bar do
+        def bar, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).hasSize(1);
-    assertThat(findings.get(0).moduleName()).isEqualTo("MyApp.foo");
+    assertThat(findings.get(0).moduleName()).isEqualTo("MyApp.Foo_bar");
   }
 
   @Test
   void allowsDottedPascalCase() {
-    // defmodule MyApp.Accounts.User do ... end
-    ElixirAst ast = ElixirAst.parse(dottedPascalCaseJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule MyApp.Accounts.User do
+        def foo, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).isEmpty();
@@ -66,8 +82,11 @@ class ModuleNameRuleTest {
 
   @Test
   void reportsOncePerModule() {
-    // defmodule My_App.Web_search do ... end
-    ElixirAst ast = ElixirAst.parse(multipleBadSegmentsJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule My_App.Web_search do
+        def foo, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).hasSize(1);
@@ -76,79 +95,13 @@ class ModuleNameRuleTest {
 
   @Test
   void allowsAcronymModule() {
-    // defmodule MyApp.HTTP do ... end
-    ElixirAst ast = ElixirAst.parse(acronymModuleJson());
+    ElixirAst ast = ElixirParser.parse("""
+      defmodule MyApp.HTTP do
+        def foo, do: :ok
+      end
+      """).ast();
     var findings = rule.detect(ast);
 
     assertThat(findings).isEmpty();
-  }
-
-  // defmodule MyApp.Web_searchController do def foo, do: :ok end
-  private static String underscoreModuleJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["MyApp","Web_searchController"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["foo",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule MyApp.WebSearchController do def foo, do: :ok end
-  private static String pascalCaseModuleJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["MyApp","WebSearchController"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["foo",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule Foo do def bar, do: :ok end
-  private static String singleWordModuleJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},["Foo"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["bar",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule MyApp.foo do def bar, do: :ok end
-  private static String lowercaseSegmentJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["MyApp","foo"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["bar",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule MyApp.Accounts.User do def foo, do: :ok end
-  private static String dottedPascalCaseJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["MyApp","Accounts","User"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["foo",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule My_App.Web_search do def foo, do: :ok end
-  private static String multipleBadSegmentsJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["My_App","Web_search"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["foo",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
-  }
-
-  // defmodule MyApp.HTTP do def foo, do: :ok end
-  private static String acronymModuleJson() {
-    return """
-    {"tuple":["defmodule",{"line":1,"column":1},\
-    [{"tuple":["__aliases__",{"line":1,"column":11},\
-    ["MyApp","HTTP"]]},\
-    {"do":{"tuple":["def",{"line":2,"column":3},\
-    [{"tuple":["foo",{"line":2,"column":7},null]},{"do":"ok"}]]}}]]}""";
   }
 }

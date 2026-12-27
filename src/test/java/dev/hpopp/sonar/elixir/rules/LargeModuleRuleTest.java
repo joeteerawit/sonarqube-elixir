@@ -3,6 +3,7 @@ package dev.hpopp.sonar.elixir.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.hpopp.sonar.elixir.sensors.ElixirAst;
+import dev.hpopp.sonar.elixir.sensors.ElixirParser;
 import org.junit.jupiter.api.Test;
 
 class LargeModuleRuleTest {
@@ -15,7 +16,7 @@ class LargeModuleRuleTest {
     @Test
     void allowsSmallModule() {
         // Module spanning lines 1-5 (5 lines), threshold 10
-        ElixirAst ast = ElixirAst.parse(moduleJson("Small", 1, 3));
+        ElixirAst ast = ElixirParser.parse(module("Small", 5)).ast();
         var findings = new LargeModuleRule(10).detect(ast);
 
         assertThat(findings).isEmpty();
@@ -23,8 +24,7 @@ class LargeModuleRuleTest {
 
     @Test
     void detectsLargeModule() {
-        // defmodule line 1, deepest child line 250, lineCount = 250 - 1 + 2 = 251
-        ElixirAst ast = ElixirAst.parse(moduleJson("MyApp.KitchenSink", 1, 250));
+        ElixirAst ast = ElixirParser.parse(module("MyApp.KitchenSink", 251)).ast();
         var findings = new LargeModuleRule(200).detect(ast);
 
         assertThat(findings).hasSize(1);
@@ -35,8 +35,7 @@ class LargeModuleRuleTest {
 
     @Test
     void detectsModuleAtExactThreshold() {
-        // defmodule line 1, deepest child line 10, lineCount = 10 - 1 + 2 = 11
-        ElixirAst ast = ElixirAst.parse(moduleJson("Borderline", 1, 10));
+        ElixirAst ast = ElixirParser.parse(module("Borderline", 11)).ast();
         var findings = new LargeModuleRule(10).detect(ast);
 
         assertThat(findings).hasSize(1);
@@ -46,7 +45,7 @@ class LargeModuleRuleTest {
     @Test
     void allowsModuleUnderThreshold() {
         // lineCount = 11, threshold = 11
-        ElixirAst ast = ElixirAst.parse(moduleJson("JustRight", 1, 10));
+        ElixirAst ast = ElixirParser.parse(module("JustRight", 11)).ast();
         var findings = new LargeModuleRule(11).detect(ast);
 
         assertThat(findings).isEmpty();
@@ -59,15 +58,9 @@ class LargeModuleRuleTest {
 
     @Test
     void detectsMultipleLargeModules() {
-        // Two modules in a block, both large
-        String json = """
-                {"tuple":["__block__",[],[\
-                %s,\
-                %s\
-                ]]}""".formatted(
-                moduleJsonRaw("First", 1, 100),
-                moduleJsonRaw("Second", 110, 220));
-        ElixirAst ast = ElixirAst.parse(json);
+        // Two modules in a file, both large
+        String source = module("First", 100) + module("Second", 110);
+        ElixirAst ast = ElixirParser.parse(source).ast();
         var findings = new LargeModuleRule(10).detect(ast);
 
         assertThat(findings).hasSize(2);
@@ -75,34 +68,8 @@ class LargeModuleRuleTest {
         assertThat(findings.get(1).moduleName()).isEqualTo("Second");
     }
 
-    /**
-     * Build a defmodule JSON with a function body at the given last line.
-     * The module name can be dotted (e.g. "MyApp.Users").
-     */
-    private static String moduleJson(String name, int startLine, int lastLine) {
-        return moduleJsonRaw(name, startLine, lastLine);
-    }
-
-    private static String moduleJsonRaw(String name, int startLine, int lastLine) {
-        String aliasesJson = aliasesJson(name, startLine);
-        return """
-                {"tuple":["defmodule",{"line":%d},[\
-                %s,\
-                {"do":{"tuple":["def",{"line":%d},\
-                [{"tuple":["some_func",{"line":%d},null]},\
-                {"do":"ok"}]]}}\
-                ]]}""".formatted(startLine, aliasesJson, lastLine, lastLine);
-    }
-
-    private static String aliasesJson(String name, int line) {
-        String[] parts = name.split("\\.");
-        StringBuilder sb = new StringBuilder();
-        sb.append("{\"tuple\":[\"__aliases__\",{\"line\":").append(line).append("},[");
-        for (int i = 0; i < parts.length; i++) {
-            if (i > 0) sb.append(",");
-            sb.append("\"").append(parts[i]).append("\"");
-        }
-        sb.append("]]}");
-        return sb.toString();
+    private static String module(String name, int lines) {
+        String body = "  def foo, do: :ok\n".repeat(lines - 2);
+        return "defmodule " + name + " do\n" + body + "end\n";
     }
 }
